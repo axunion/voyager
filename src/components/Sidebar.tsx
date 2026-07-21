@@ -1,11 +1,10 @@
-import { createSelector } from "solid-js";
+import { createSelector, For } from "solid-js";
 import type { Entry } from "../lib/ipc";
-import { basename } from "../store/tabs";
 import styles from "./Sidebar.module.css";
 import { TreeNode } from "./TreeNode";
 
 interface SidebarProps {
-  rootPath: string;
+  roots: Entry[];
   expanded: Record<string, boolean>;
   children: Record<string, Entry[]>;
   loading: Record<string, boolean>;
@@ -23,17 +22,21 @@ export function Sidebar(props: SidebarProps) {
 
   return (
     <nav class={styles.sidebar}>
-      <TreeNode
-        entry={{ name: basename(props.rootPath), path: props.rootPath }}
-        depth={0}
-        expanded={props.expanded}
-        children={props.children}
-        loading={props.loading}
-        isSelected={isSelected}
-        onToggle={props.onToggle}
-        onNavigate={props.onNavigate}
-        onDropMove={props.onDropMove}
-      />
+      <For each={props.roots}>
+        {(root) => (
+          <TreeNode
+            entry={root}
+            depth={0}
+            expanded={props.expanded}
+            children={props.children}
+            loading={props.loading}
+            isSelected={isSelected}
+            onToggle={props.onToggle}
+            onNavigate={props.onNavigate}
+            onDropMove={props.onDropMove}
+          />
+        )}
+      </For>
     </nav>
   );
 }

@@ -1,18 +1,17 @@
-import { homeDir } from "@tauri-apps/api/path";
 import { createStore } from "solid-js/store";
-import { type Entry, readDirectory } from "../lib/ipc";
+import { type Entry, listRoots, readDirectory } from "../lib/ipc";
 import { explorer } from "./explorer";
 import { settings } from "./settings";
 
 interface TreeState {
-  rootPath: string;
+  roots: Entry[];
   expanded: Record<string, boolean>;
   children: Record<string, Entry[]>;
   loading: Record<string, boolean>;
 }
 
 const [state, setState] = createStore<TreeState>({
-  rootPath: "",
+  roots: [],
   expanded: {},
   children: {},
   loading: {},
@@ -47,17 +46,28 @@ async function expand(path: string): Promise<void> {
   }
 }
 
+// Scalar counterpart of expandSeq for the single roots list: only the most
+// recent loadRoots() may commit.
+let rootsSeq = 0;
+
+async function loadRoots(): Promise<void> {
+  const seq = ++rootsSeq;
+  try {
+    const roots = await listRoots();
+    if (seq !== rootsSeq) return;
+    setState("roots", roots);
+  } catch (e) {
+    if (seq !== rootsSeq) return;
+    explorer.setError(String(e));
+  }
+}
+
 export const tree = {
   state,
 
+  // Fetches the filesystem roots (drives/volumes); all start collapsed.
   async init(): Promise<void> {
-    try {
-      const home = await homeDir();
-      setState("rootPath", home);
-      await expand(home);
-    } catch (e) {
-      explorer.setError(String(e));
-    }
+    await loadRoots();
   },
 
   async toggle(path: string): Promise<void> {
@@ -68,10 +78,11 @@ export const tree = {
     await expand(path);
   },
 
-  // Re-fetches children of every expanded directory (same always-refetch
-  // strategy as toggle/expand).
+  // Re-fetches the roots list plus children of every expanded directory
+  // (same always-refetch strategy as toggle/expand). Re-fetching roots is
+  // the manual path for picking up plugged/unplugged volumes.
   async refreshExpanded(): Promise<void> {
     const paths = Object.keys(state.expanded).filter((p) => state.expanded[p]);
-    await Promise.all(paths.map((p) => expand(p)));
+    await Promise.all([loadRoots(), ...paths.map((p) => expand(p))]);
   },
 };

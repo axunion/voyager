@@ -12,6 +12,8 @@ export interface Entry {
 export const readDirectory = (path: string, includeHidden: boolean) =>
   invoke<Entry[]>("read_directory", { path, includeHidden });
 
+export const listRoots = () => invoke<Entry[]>("list_roots");
+
 export const moveEntry = (source: string, targetDir: string) =>
   invoke<string>("move_entry", { source, targetDir });
 

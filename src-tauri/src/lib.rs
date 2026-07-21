@@ -6,6 +6,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .invoke_handler(tauri::generate_handler![
             commands::read_directory,
+            commands::list_roots,
             commands::move_entry,
             commands::copy_entry,
             commands::move_to_trash,

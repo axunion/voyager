@@ -29,6 +29,21 @@ describe("basename", () => {
   it("tolerates a trailing slash", () => {
     expect(basename("/Users/foo/")).toBe("foo");
   });
+
+  it("returns the last segment of a Windows drive path", () => {
+    expect(basename("C:\\Users\\foo")).toBe("foo");
+    expect(basename("C:\\Users\\foo\\")).toBe("foo");
+    expect(basename("D:/data")).toBe("data");
+  });
+
+  it("returns the drive root for a bare drive", () => {
+    expect(basename("C:\\")).toBe("C:\\");
+    expect(basename("C:")).toBe("C:\\");
+  });
+
+  it("keeps literal backslashes in POSIX filenames", () => {
+    expect(basename("/a/weird\\name")).toBe("weird\\name");
+  });
 });
 
 describe("renderedTabIds", () => {

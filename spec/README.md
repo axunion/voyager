@@ -165,6 +165,45 @@ OS に痕跡を残さない」。具体的には次の 3 点(2026-07-18 に定�
 (Non-goals は禁止事項として扱い、変更は挙げたファイルに収める)。実装後は完了
 ゲートを通し、GUI 挙動は手動検証で締める。
 
+## ファイルシステムルート(spec 21、2026-07-21 実装)
+
+- **Goal**: サイドバーツリーのルートをホームディレクトリ固定から OS のルート一覧に
+  変更する。Windows は存在するドライブレター(`C:\` 等)、macOS は `/` +
+  `/Volumes` 配下の実ディレクトリ、Linux は `/` + `/proc/mounts` から抽出した
+  `/media/`・`/run/media/` 配下のマウントポイント。初期状態は全ルート折りたたみで、
+  メインペインは従来どおりホームを開く。USB の抜き差しは `tree.refreshExpanded()`
+  (リフレッシュショートカットと隠しファイルトグルから呼ばれる)による手動
+  リフレッシュでのみ反映する。あわせてフロントのパスユーティリティ
+  (`splitPathSegments` / `parentPath` / `basename`)をドライブレターパス
+  (`C:\Users\foo`、`\` と `/` 両区切り)に対応させた。
+- **Non-goals(禁止事項)**: UNC パス(`\\server\share`)対応 / OS ボリューム
+  イベント監視による自動反映 / 新規依存の追加(winapi の `GetLogicalDrives` 等を
+  含む) / メディア未挿入ドライブの表示 / Windows ボリュームラベル取得(表示は
+  `C:\` 固定) / ホームへの自動展開。
+- **変更ファイル**: `src-tauri/src/commands.rs`, `src-tauri/src/lib.rs`,
+  `src/lib/ipc.ts`, `src/store/tree.ts`, `src/lib/pathSegments.ts`(+test),
+  `src/store/tabs.ts`(+test), `src/components/Sidebar.tsx`, `src/App.tsx`。
+- **受け入れ基準**: 起動直後にルート一覧が折りたたみで表示され自動展開しない /
+  メインペインは従来どおりホーム / 展開・ナビゲート・DnD が各ルート配下で動作 /
+  `refreshExpanded` でルート一覧が再取得される / `/Volumes` 等が読めない場合は
+  `/` のみに黙ってフォールバック / macOS の `Macintosh HD` シンボリックリンクを
+  重複表示しない / POSIX パスの既存挙動は不変(既存テスト全緑) / 完了ゲート通過。
+  (検証済み: DMG マウントで `TESTUSB` がルートに現れることを実機確認。)
+- 設計メモ:
+  - `list_roots` はワイヤ型を増やさず既存 `Entry` を再利用(`is_dir: true`、
+    `size`/`mtime` は `None`)。常に `Ok` を返し、読めない場所は黙って除外する
+    (ユーザーが対処できるエラーではないため。`load_settings` と同じ方針)。
+  - Linux は `/proc/mounts` の純粋パーサ(8 進エスケープ `\040` 等をデコード)、
+    macOS は `base: &Path` を取る `volume_roots_from_dir` として切り出し、
+    `settings_file_path` と同じく全 OS でユニットテスト可能にしている。
+    `#[cfg]` は薄い不純ラッパーにのみ付ける。
+  - Windows のドライブ列挙は `A:`〜`Z:` の `fs::metadata` プローブ(std のみ)。
+    切断されたネットワークドライブで 1 プローブが遅くなり得るが、コマンドは
+    UI スレッド外で走るためサイドバーの表示が遅れるだけ。
+  - macOS では `/Volumes/USB` が `/ → Volumes → USB` とトップレベルの両方に
+    見える。`expanded`/`children` はパスキーなので両者は同期し、Finder 同様の
+    挙動として許容する。
+
 ## 実装履歴
 
 | # | 機能 | 概要 |
@@ -179,6 +218,7 @@ OS に痕跡を残さない」。具体的には次の 3 点(2026-07-18 に定�
 | 19 | Rubber-band select | マウス範囲ドラッグ選択 |
 | 18 | Virtualized list | ファイルリストの仮想化(全 spec の最後に実装) |
 | 20 | Settings persistence | opt-in サイドカー `voyager.json`(showHidden のみ、歯車メニューの Remember settings チェックで ON/OFF、ON 中は自動保存) |
+| 21 | Filesystem roots | サイドバーを複数ルート(ドライブ / ボリューム)化、初期は全折りたたみ。パスユーティリティの Windows ドライブパス対応 |
 
 ## 保留作業(調査記録)
 

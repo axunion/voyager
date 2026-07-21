@@ -27,6 +27,9 @@ export function PathBar(props: PathBarProps) {
     }
   });
 
+  const reversedSegments = () =>
+    [...splitPathSegments(props.currentPath)].reverse();
+
   const startEditing = () => setEditing(true);
 
   const commit = (value: string) => {
@@ -58,8 +61,8 @@ export function PathBar(props: PathBarProps) {
               class={styles.segments}
               classList={{ [styles.faded]: overflowing() }}
             >
-              <For each={[...splitPathSegments(props.currentPath)].reverse()}>
-                {(segment) => (
+              <For each={reversedSegments()}>
+                {(segment, i) => (
                   <>
                     <button
                       type="button"
@@ -68,7 +71,7 @@ export function PathBar(props: PathBarProps) {
                     >
                       {segment.name}
                     </button>
-                    <Show when={segment.path !== "/"}>
+                    <Show when={i() < reversedSegments().length - 1}>
                       <span class={styles.separator}>›</span>
                     </Show>
                   </>

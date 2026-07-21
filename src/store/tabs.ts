@@ -1,3 +1,5 @@
+import { splitPathSegments } from "../lib/pathSegments";
+
 export function nextActiveTabId(
   tabs: { id: number }[],
   closingId: number,
@@ -13,10 +15,8 @@ export function nextActiveTabId(
 }
 
 export function basename(path: string): string {
-  const trimmed = path.replace(/\/+$/, "");
-  if (trimmed === "") return "/";
-  const lastSlash = trimmed.lastIndexOf("/");
-  return lastSlash === -1 ? trimmed : trimmed.slice(lastSlash + 1);
+  const segments = splitPathSegments(path);
+  return segments.length === 0 ? "/" : segments[segments.length - 1].name;
 }
 
 // Tabs whose FileList must stay mounted while a drag is in progress: the

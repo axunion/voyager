@@ -118,6 +118,7 @@ function App() {
           break;
         case "refresh":
           explorer.refresh();
+          tree.refreshExpanded();
           break;
         case "new-folder":
           explorer.startCreate(true);
@@ -211,7 +212,7 @@ function App() {
       </Show>
       <div class="body">
         <Sidebar
-          rootPath={tree.state.rootPath}
+          roots={tree.state.roots}
           expanded={tree.state.expanded}
           children={tree.state.children}
           loading={tree.state.loading}

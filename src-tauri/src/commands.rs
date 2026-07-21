@@ -67,6 +67,126 @@ fn entry_from_dir_entry(de: std::fs::DirEntry, include_hidden: bool) -> Option<E
     })
 }
 
+/// Builds a root `Entry` for the sidebar drive list: always a directory,
+/// size/mtime intentionally absent.
+fn root_entry(name: String, path: String) -> Entry {
+    Entry {
+        name,
+        path,
+        is_dir: true,
+        is_symlink: false,
+        size: None,
+        mtime: None,
+    }
+}
+
+/// Lists filesystem roots (drives/volumes) for the sidebar tree.
+/// Never errs today; the Result stays per the command conventions.
+#[tauri::command]
+pub fn list_roots() -> Result<Vec<Entry>, String> {
+    Ok(platform_roots())
+}
+
+/// Present drive letters, probed via metadata: absent letters fail fast and
+/// empty removable slots report NOT_READY, so both are skipped.
+#[cfg(target_os = "windows")]
+fn platform_roots() -> Vec<Entry> {
+    ('A'..='Z')
+        .filter_map(|letter| {
+            let path = format!("{letter}:\\");
+            std::fs::metadata(&path)
+                .is_ok()
+                .then(|| root_entry(path.clone(), path))
+        })
+        .collect()
+}
+
+#[cfg(target_os = "macos")]
+fn platform_roots() -> Vec<Entry> {
+    let mut roots = vec![root_entry("/".into(), "/".into())];
+    roots.extend(volume_roots_from_dir(Path::new("/Volumes")));
+    roots
+}
+
+#[cfg(target_os = "linux")]
+fn platform_roots() -> Vec<Entry> {
+    let mut roots = vec![root_entry("/".into(), "/".into())];
+    let content = std::fs::read_to_string("/proc/mounts").unwrap_or_default();
+    roots.extend(removable_mounts_from_proc(&content).into_iter().map(|mp| {
+        let name = Path::new(&mp)
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| mp.clone());
+        root_entry(name, mp)
+    }));
+    roots
+}
+
+/// Real (non-symlink, non-dot) subdirectories of `base` as roots — on macOS
+/// this is /Volumes, where "Macintosh HD" is a symlink back to / and must
+/// not produce a duplicate root. An unreadable base yields no volumes.
+#[cfg(any(test, target_os = "macos"))]
+fn volume_roots_from_dir(base: &Path) -> Vec<Entry> {
+    let Ok(dir) = std::fs::read_dir(base) else {
+        return Vec::new();
+    };
+    let mut roots: Vec<Entry> = dir
+        .filter_map(|res| res.ok())
+        .filter_map(|de| {
+            let name = de.file_name().to_string_lossy().into_owned();
+            if name.starts_with('.') {
+                return None;
+            }
+            let file_type = de.file_type().ok()?;
+            if file_type.is_symlink() || !file_type.is_dir() {
+                return None;
+            }
+            Some(root_entry(name, de.path().to_string_lossy().into_owned()))
+        })
+        .collect();
+    roots.sort_by_cached_key(|e| e.name.to_lowercase());
+    roots
+}
+
+/// Extracts removable mount points (under /media/ or /run/media/) from
+/// /proc/mounts content. Pure so it is unit-testable on every platform.
+#[cfg(any(test, target_os = "linux"))]
+fn removable_mounts_from_proc(content: &str) -> Vec<String> {
+    let mut mounts: Vec<String> = content
+        .lines()
+        .filter_map(|line| line.split_whitespace().nth(1))
+        .filter(|mp| mp.starts_with("/media/") || mp.starts_with("/run/media/"))
+        .map(decode_proc_mounts_escapes)
+        .collect();
+    mounts.sort_by_cached_key(|p| p.to_lowercase());
+    mounts
+}
+
+/// Decodes the octal escapes /proc/mounts uses in mount points
+/// (\040 space, \011 tab, \012 newline, \134 backslash).
+#[cfg(any(test, target_os = "linux"))]
+fn decode_proc_mounts_escapes(mount_point: &str) -> String {
+    let bytes = mount_point.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'\\' && i + 3 < bytes.len() {
+            let digits = &bytes[i + 1..i + 4];
+            if digits.iter().all(|b| (b'0'..=b'7').contains(b)) {
+                let value = digits
+                    .iter()
+                    .fold(0u32, |acc, b| acc * 8 + u32::from(b - b'0'));
+                out.push(value as u8);
+                i += 4;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
 /// Moves `source` into `target_dir`, keeping its file name. Returns the new path.
 /// Uses fs::rename only: cross-volume moves fail with the OS error;
 /// copy+delete fallback is future work.
@@ -727,5 +847,76 @@ mod tests {
     fn remove_settings_missing_file_is_ok() {
         let tmp = tempfile::tempdir().unwrap();
         assert!(remove_settings(&tmp.path().join("voyager.json")).is_ok());
+    }
+
+    #[test]
+    fn volume_roots_from_dir_lists_real_dirs_sorted() {
+        let tmp = tempfile::tempdir().unwrap();
+        fs::create_dir(tmp.path().join("beta")).unwrap();
+        fs::create_dir(tmp.path().join("Alpha")).unwrap();
+        fs::create_dir(tmp.path().join(".timemachine")).unwrap();
+        touch(&tmp.path().join("file.txt"));
+
+        let roots = volume_roots_from_dir(tmp.path());
+        let names: Vec<&str> = roots.iter().map(|e| e.name.as_str()).collect();
+        assert_eq!(names, ["Alpha", "beta"]);
+        assert!(roots
+            .iter()
+            .all(|e| e.is_dir && !e.is_symlink && e.size.is_none() && e.mtime.is_none()));
+        assert_eq!(
+            roots[0].path,
+            tmp.path().join("Alpha").to_string_lossy().into_owned()
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn volume_roots_from_dir_skips_symlinks() {
+        let tmp = tempfile::tempdir().unwrap();
+        fs::create_dir(tmp.path().join("Real")).unwrap();
+        std::os::unix::fs::symlink("/", tmp.path().join("Macintosh HD")).unwrap();
+
+        let names: Vec<String> = volume_roots_from_dir(tmp.path())
+            .into_iter()
+            .map(|e| e.name)
+            .collect();
+        assert_eq!(names, ["Real"]);
+    }
+
+    #[test]
+    fn volume_roots_from_dir_missing_base_is_empty() {
+        let tmp = tempfile::tempdir().unwrap();
+        assert!(volume_roots_from_dir(&tmp.path().join("missing")).is_empty());
+    }
+
+    #[test]
+    fn removable_mounts_from_proc_filters_media_prefixes() {
+        let content = "sysfs /sys sysfs rw 0 0\n\
+                       /dev/sda1 / ext4 rw 0 0\n\
+                       /dev/sdb1 /media/user/USB vfat rw 0 0\n\
+                       /dev/sdc1 /run/media/user/SD exfat rw 0 0\n\
+                       /dev/sda2 /home ext4 rw 0 0\n";
+        assert_eq!(
+            removable_mounts_from_proc(content),
+            ["/media/user/USB", "/run/media/user/SD"]
+        );
+    }
+
+    #[test]
+    fn removable_mounts_from_proc_decodes_octal_escapes() {
+        let content = "/dev/sdb1 /media/user/USB\\040DISK vfat rw 0 0\n";
+        assert_eq!(
+            removable_mounts_from_proc(content),
+            ["/media/user/USB DISK"]
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn list_roots_first_entry_is_the_filesystem_root() {
+        let roots = list_roots().unwrap();
+        assert_eq!(roots[0].path, "/");
+        assert!(roots[0].is_dir);
+        assert!(roots[0].size.is_none() && roots[0].mtime.is_none());
     }
 }
