@@ -9,16 +9,17 @@ description: >-
   "リリースして", "v0.2.0 を出して", "新しいバージョンを出したい", "cut a
   release", "bump the version and release" — even if they only mention
   bumping the version or tagging, when the intent is producing a release.
-  Do NOT use for ordinary commits (ax-commit-x), fixing CI, or editing the
-  release workflow itself.
+  Not for ordinary commits (commit per the AGENTS.md Commits format), fixing
+  CI, or editing the release workflow itself.
 ---
 
 # Voyager Release
 
-Releases are built by `.github/workflows/release.yml`: pushing a `v*` tag
-builds macOS (aarch64, ad-hoc signed), Windows, and Linux bundles and attaches
-them to a **draft** GitHub Release. Publishing the draft is always a manual
-browser step at the end — never attempt to publish it yourself.
+Releases are built by `.github/workflows/release.yml`: pushing a `v*` tag first
+creates a **draft** GitHub Release, then three build jobs attach the macOS
+(aarch64, ad-hoc signed), Windows, and Linux bundles to it. Publishing the
+draft is always a manual browser step at the end — never attempt to publish it
+yourself.
 
 ## Constraints that shape this flow
 
@@ -69,7 +70,7 @@ Stop and report if anything fails — do not commit or tag on a red gate.
 
 ### 4. Commit, push, wait for CI
 
-- Commit per the CLAUDE.md commit format, e.g. summary `Bump version to X.Y.Z`
+- Commit per the AGENTS.md commit format, e.g. summary `Bump version to X.Y.Z`
   (no Why line needed; no bullets — it is one change).
 - Push to `main`, then wait for the CI workflow on that commit:
   `gh run watch <run-id> --exit-status` (find the id with
@@ -82,7 +83,8 @@ Stop and report if anything fails — do not commit or tag on a red gate.
 git tag vX.Y.Z && git push origin vX.Y.Z
 ```
 
-Watch the release build (three jobs, typically 5–10 minutes):
+Watch the release build (a create-release job plus three build jobs, typically
+5–10 minutes):
 
 ```sh
 gh run list --workflow=release.yml --limit 1   # get the run id
@@ -96,12 +98,16 @@ Run the watch in the background and report when it completes.
 Draft releases may be invisible to `gh`, so verify through the public logs:
 
 ```sh
-gh run view <run-id> --log | grep "successfully uploaded" \
-  | sed -E 's/.*Z (.*) successfully uploaded.*/\1/' | sort -u
+gh run view <run-id> --log | grep -iE "uploaded" | sort -u
 ```
 
-Expect 7 assets: `.dmg`, `.app.tar.gz` (macOS), `-setup.exe`, `.msi`
-(Windows), `.AppImage`, `.deb`, `.rpm` (Linux).
+macOS and Linux assets appear as tauri-action's "successfully uploaded" lines;
+the Windows zip appears as the `gh release upload` output instead.
+
+Expect 3 assets: the macOS app bundle (`app` target), the Linux `.AppImage`,
+and `voyager_<version>_x64_portable.zip` (Windows). Installers (dmg, msi, nsis,
+deb, rpm) are intentionally not built — take the exact macOS filename from the
+run log rather than assuming it.
 
 ### 7. Hand off to the user
 

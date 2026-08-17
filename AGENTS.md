@@ -1,12 +1,12 @@
-# Voyager — Claude Rules
+# Voyager — Agent Rules
 
 Tauri v2 + SolidJS + Rust desktop file explorer. Project rules first, general
 behavioral defaults below. Bias toward caution over speed; on trivial tasks,
 use judgment.
 
-> **Sync rule:** `CLAUDE.md` and `AGENTS.md` are identical copies (kept as
-> plain files, not symlinks). When you change either one, apply the exact
-> same change to the other so the two files stay byte-identical.
+> **Single source:** these rules live only in this file. `CLAUDE.md` is just an
+> `@AGENTS.md` import, so Claude Code loads the same content. Edit this file;
+> never copy it.
 
 ## Product invariants
 
@@ -56,8 +56,9 @@ component, CSS, and test conventions. Do not restate its content.
 
 - No new UI libraries (`@kobalte/core` only) and no new test frameworks.
 - No DOM or E2E tests — Vitest covers pure logic modules only.
-- Never touch `src-tauri/capabilities/` or `src-tauri/tauri.conf.json` unless
-  a feature's agreed scope explicitly requires it.
+- `src-tauri/capabilities/` and `src-tauri/tauri.conf.json` define the app's
+  permission surface — treat them as out of scope unless the agreed feature
+  scope names them.
 - Colors come only from `:root` custom properties in `src/App.css`; row height
   is fixed at 28px.
 
@@ -68,8 +69,8 @@ component, CSS, and test conventions. Do not restate its content.
 - For a new feature, write Goal / Non-goals / file changes / acceptance
   criteria up front and get agreement before implementing. Non-goals are
   prohibitions; changes stay within the listed files.
-- Exception to the English-only rule below: `spec/README.md` prose is written
-  in Japanese (code identifiers, types, and error messages stay English).
+- Exception to the Language rule below: `spec/README.md` prose is written in
+  Japanese (code identifiers, types, and error messages stay English).
 
 ## Completion gate
 
@@ -83,9 +84,9 @@ cd src-tauri && cargo fmt --check && cargo clippy --all-targets -- -D warnings &
 
 ## Approach
 
-- **Think before coding.** State assumptions; if uncertain, ask. When multiple
-  interpretations exist, surface them rather than silently picking one. If a simpler path
-  exists, say so and push back when warranted.
+- **Think before coding.** State assumptions. Make routine judgment calls yourself and
+  note them; ask only when different interpretations would lead to materially different
+  work. If a simpler path exists, say so and push back when warranted.
 - **Simplest thing that works.** Write the minimum code that solves the stated problem —
   nothing speculative. No unasked-for abstractions, flexibility, or error handling for
   impossible cases. If 200 lines could be 50, rewrite it.
@@ -95,20 +96,25 @@ cd src-tauri && cargo fmt --check && cargo clippy --all-targets -- -D warnings &
   and mention it.
 - **Goal-driven.** Turn each task into a verifiable outcome ("fix the bug" → "write a
   failing test that reproduces it, then make it pass"). For multi-step work, state a brief
-  plan with a verification check per step, then loop until it passes.
+  plan before starting.
 
 ## Language
 
-Write in **English only**: in-code comments, console output, error and log messages, and
-AI-readable config files (CLAUDE.md, AGENTS.md, etc.). The only exception is `spec/` prose
-(see Feature workflow).
+Write all durable artifacts in **English** — in-code comments, console output, error and
+log messages, AI-readable instruction files, and docs meant for readers (README and the
+like). The one exception is `spec/` prose (see Feature workflow).
+
+Everything else follows the user's language: chat replies, and any document that only
+exists during development (scratch notes, planning notes, temporary docs not meant to
+ship).
 
 ## Code Structure
 
 - Name variables, functions, and files to communicate intent.
-- One concern per file; split when a file exceeds ~300 lines.
+- One concern per file; split new code when a file exceeds ~300 lines. Don't split
+  existing files unless asked.
 - Extract a helper only when used in 3+ places; otherwise inline it.
-- Delete dead code you create; never comment it out.
+- Delete dead code you create rather than commenting it out.
 
 ## Testing
 
@@ -118,19 +124,16 @@ AI-readable config files (CLAUDE.md, AGENTS.md, etc.). The only exception is `sp
 
 ## Commits
 
-Format:
+Format — plain prose, no prefixes or labels (`feat:`, `fix:`, and the like):
 
 ```
-<one-line summary>
+<summary: imperative mood, ≤70 chars, no trailing period>
 
-<Why: one sentence — motivation or problem>
+<motivation: one sentence, only when not evident from the diff>
 
-- <change 1>
-- <change 2>
+- <change bullets: only for 2+ distinct changes>
 ```
 
-- Summary: imperative mood, ≤70 chars, no trailing period, no prefix tags (`feat:`, `fix:`, etc.).
-- Why line: include only when motivation is not evident from the diff alone.
-- Bullets: include only for 2+ distinct changes.
 - Never commit secrets (`*.key`, `*.pem`, `credentials*`).
-- Never use `--no-verify` or `--amend`; always create a new commit.
+- Never use `--no-verify`. Use `--amend` only when explicitly asked; default to a new
+  commit.

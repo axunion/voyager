@@ -23,7 +23,7 @@ diff --stat`, and `git status`.
 Compare the diff against every conventions subsection of `spec/README.md`:
 error message format, IPC rules, Rust backend rules, store rules, component
 rules, CSS rules, UI library rules, and test policy. Also check the product
-invariants in `CLAUDE.md` (zero persistence, no OS clipboard, no content
+invariants in `AGENTS.md` (zero persistence, no OS clipboard, no content
 display, no new runtime dependencies).
 
 ### 2. Stack-specific pitfalls
