@@ -13,6 +13,8 @@ jobs:
   # the release itself races and can produce duplicate drafts for one tag.
   create-release:
     runs-on: ubuntu-latest
+    outputs:
+      release_id: ${{ steps.create.outputs.release_id }}
     env:
       RELEASE_NOTES: |
         Download the asset for your platform below.
@@ -22,14 +24,19 @@ jobs:
         Privacy & Security > "Open Anyway", or run:
         `xattr -cr /Applications/voyager.app`
     steps:
-      - env:
+      # Created through the API rather than `gh release create` so the release
+      # id is available to the build jobs below.
+      - id: create
+        env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release create "${{ github.ref_name }}" \
-            --repo "${{ github.repository }}" \
-            --title "Voyager ${{ github.ref_name }}" \
-            --draft \
-            --notes "$RELEASE_NOTES"
+          id=$(gh api "repos/${{ github.repository }}/releases" \
+            -f tag_name="${{ github.ref_name }}" \
+            -f name="Voyager ${{ github.ref_name }}" \
+            -F draft=true \
+            -f body="$RELEASE_NOTES" \
+            --jq '.id')
+          echo "release_id=$id" >> "$GITHUB_OUTPUT"
 
   build:
     needs: create-release
@@ -80,9 +87,11 @@ jobs:
           # Ad-hoc signing: required for Apple Silicon binaries without a Developer ID
           APPLE_SIGNING_IDENTITY: "-"
         with:
-          # Matches the tag create-release used, so tauri-action finds that
-          # release and attaches assets instead of creating another one.
-          tagName: ${{ github.ref_name }}
+          # Targets the draft by id. A draft has no real tag yet, so looking it
+          # up by tag name finds nothing and tauri-action tries to create a
+          # second release instead of attaching to this one.
+          releaseId: ${{ needs.create-release.outputs.release_id }}
+          releaseDraft: true
           args: ${{ matrix.args }}
 
       # Tauri has no portable bundle target for Windows, so ship the raw exe
