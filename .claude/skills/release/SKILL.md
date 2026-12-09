@@ -3,7 +3,7 @@ name: release
 description: >-
   Cut a new Voyager release end-to-end: pick the next version, sync it across
   package.json / tauri.conf.json / Cargo.toml (+ Cargo.lock), run the
-  completion gate, commit and push, then push the v* tag that triggers the
+  project checks, commit and push, then push the v* tag that triggers the
   GitHub Actions release build, watch it, and verify the uploaded bundles.
   Use this whenever the user asks to release or ship a new version — e.g.
   "リリースして", "v0.2.0 を出して", "新しいバージョンを出したい", "cut a
@@ -33,7 +33,7 @@ yourself.
   pushing the tag, and verify uploads through the public run logs instead of
   `gh release view`.
 - Tags on a public repository are outward-facing and awkward to retract, so
-  everything (gate, CI) must be green *before* the tag is pushed.
+  everything (checks, CI) must be green *before* the tag is pushed.
 
 ## Steps
 
@@ -58,15 +58,10 @@ Then refresh the lockfile entry: `cd src-tauri && cargo check` (this rewrites
 `Cargo.lock` for the `voyager` package). Verify all four files now carry the
 same version before continuing.
 
-### 3. Run the completion gate
+### 3. Run the project checks
 
-```sh
-pnpm check
-pnpm test
-cd src-tauri && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
-```
-
-Stop and report if anything fails — do not commit or tag on a red gate.
+Run the test, typecheck, and lint commands in CLAUDE.md's "Project facts" in
+full. Stop and report if anything fails — do not commit or tag on a red check.
 
 ### 4. Commit, push, wait for CI
 
@@ -118,7 +113,7 @@ ad-hoc signed, so first launch needs System Settings > Privacy & Security >
 
 ## If the build fails after the tag was pushed
 
-1. Diagnose and fix on `main` (gate + CI green again).
+1. Diagnose and fix on `main` (checks + CI green again).
 2. Delete the remote tag and any draft release the failed run created
    (the draft must be deleted in the browser if `gh` cannot see it):
    `git tag -d vX.Y.Z && git push origin :refs/tags/vX.Y.Z`

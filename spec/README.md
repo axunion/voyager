@@ -10,7 +10,7 @@ Tauri v2 + SolidJS ファイルエクスプローラー Voyager の設計ドキ�
 ## 実装規約
 
 `src/` / `src-tauri/` を変更する前に必ず読むこと。完了条件は CLAUDE.md の
-Completion gate を参照。
+Project facts と Workflow を参照。
 
 ### エラー方針
 
@@ -158,12 +158,6 @@ OS に痕跡を残さない」。具体的には次の 3 点(2026-07-18 に定�
   (`<Name>.app/Contents/MacOS/`)の検出で行う。全 OS でユニットテスト可能で、
   dev モード(`target/debug/voyager`)は自然に exe と同じディレクトリに
   フォールバックする。
-
-## 新機能を追加する場合
-
-実装前に Goal / Non-goals / 変更ファイル / 受け入れ基準を簡潔に書き出して合意する
-(Non-goals は禁止事項として扱い、変更は挙げたファイルに収める)。実装後は完了
-ゲートを通し、GUI 挙動は手動検証で締める。
 
 ## ファイルシステムルート(spec 21、2026-07-21 実装)
 

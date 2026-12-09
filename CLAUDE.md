@@ -4,6 +4,16 @@ Tauri v2 + SolidJS + Rust desktop file explorer. Project rules first, general
 behavioral defaults below. Bias toward caution over speed; on trivial tasks,
 use judgment.
 
+## Product character
+
+Voyager is a lightweight desktop file explorer for people who want a modern filer
+(tabs, keyboard shortcuts, drag & drop) that leaves no traces on the machine.
+The UI is dense and neutral: 14px system font, light and dark themes following the OS,
+thin borders, a single blue accent for selection and drop targets, fixed 28px rows, and
+lucide icons.
+It deliberately avoids previews, thumbnails, or any display of file contents, and
+decorative styling or colors outside the `:root` palette in `src/App.css`.
+
 ## Product invariants
 
 Voyager exists to be a lightweight file manager that leaves no traces. These
@@ -42,12 +52,6 @@ feature roadmap was completed in 2026-07.
   `src/store/history.ts`, `src/store/tabs.ts`); reactive stores are not tested.
 - Components are dumb (props only). Only `src/App.tsx` touches the stores.
 
-## Conventions
-
-Before modifying anything under `src/` or `src-tauri/`, read
-`spec/README.md` — the single source of truth for error format, IPC, store,
-component, CSS, and test conventions. Do not restate its content.
-
 ## Repo invariants
 
 - No new UI libraries (`@kobalte/core` only) and no new test frameworks.
@@ -68,15 +72,57 @@ component, CSS, and test conventions. Do not restate its content.
 - Exception to the Language rule below: `spec/README.md` prose is written in
   Japanese (code identifiers, types, and error messages stay English).
 
-## Completion gate
+## Project facts
 
-Run before finishing any implementation work:
+- Test: `pnpm test` (Vitest) and `cd src-tauri && cargo test`
+- Typecheck: `pnpm exec tsc --noEmit` (Rust is type-checked by the clippy run below)
+- Lint: `pnpm exec biome check .` and
+  `cd src-tauri && cargo fmt --check && cargo clippy --all-targets -- -D warnings`
+  (`pnpm check` runs biome and tsc together)
+- Enforced by: lefthook pre-commit (biome with `--write`, rustfmt, and tsc on staged
+  files); the CI workflow `.github/workflows/ci.yml` runs every check above on pushes to
+  `main` and on PRs.
+- Tests live in `src/lib/*.test.ts` and `src/store/*.test.ts` next to the module they
+  test, and in the `#[cfg(test)]` module of `src-tauri/src/commands.rs` (using
+  `tempfile`); new tests follow the neighbouring files.
+- Risk areas: `src-tauri/src/commands.rs` — move/copy/rename/create/trash act on the
+  user's real files, so a wrong containment check or overwrite means data loss;
+  `src/lib/settingsFile.ts`, `src/store/settings.ts`, and the settings commands — the
+  only sanctioned persistence, where a slip breaks the no-traces invariant;
+  `src-tauri/tauri.conf.json` and `src-tauri/capabilities/` — the app's permission
+  surface and the `incognito` webview.
+- Conventions: this file's sections, the 実装規約 section of `spec/README.md` (the
+  single source for error format, IPC, store, component, CSS, and test conventions;
+  read it before modifying `src/` or `src-tauri/`, and don't restate it), `biome.json`,
+  and rustfmt/clippy defaults.
+- External APIs to look up rather than recall: Tauri v2 (`@tauri-apps/api`,
+  `@tauri-apps/plugin-opener`, the `tauri` crate), SolidJS, `@kobalte/core`, the `trash`
+  crate (versions pinned in `package.json` and `src-tauri/Cargo.toml`).
+- Running the app: `pnpm tauri dev` opens the native window (Vite serves
+  http://localhost:1420, but the page fails in a plain browser because it needs Tauri
+  IPC); no seed data or login.
 
-```sh
-pnpm check          # biome check + tsc --noEmit
-pnpm test           # vitest run
-cd src-tauri && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
-```
+## Workflow
+
+- Every behavior change starts with a test that fails without it; then implement until
+  it passes. Before each commit, run the test, typecheck, and lint commands above in
+  full, not just the tests near the change, and commit only when all pass. Fix the cause; never weaken a check or a test's
+  intent.
+- Before committing anything beyond a trivial change, run the `reviewer` agent without
+  asking, telling it the task and, when `/brief` set them, the current milestone's
+  done-conditions. Trivial means a typo, a config tweak, or a few lines outside the risk
+  areas that change no public interface or rendered screen; when in doubt, it isn't.
+  Resolve every blocking finding and re-run reviewer until none remain; answer a finding
+  you judge wrong with the reason instead of a change. Weigh non-blocking findings
+  yourself.
+- When the change touches rendered UI, check it with `/run` while implementing; before
+  review, save screenshots of the screens, states, and viewports its visual criteria
+  name (agreed in `/brief`, or with the user otherwise), outside the repository, and
+  give reviewer the criteria and the paths.
+- Long or multi-step tasks: propose `/brief`, which agrees the goal and done-conditions
+  and produces a `/goal` condition that runs this loop for each milestone.
+- Implementation always stays in this conversation. Use the built-in `Explore` agent for
+  codebase search and `researcher` for the external APIs listed above.
 
 ## Approach
 
@@ -114,7 +160,6 @@ ship).
 
 ## Testing
 
-- Write tests before or alongside implementation — they are your success criteria.
 - Test observable outcomes and edge cases, not implementation details.
 - Each test is fully self-contained; no shared mutable state between tests.
 
