@@ -55,5 +55,4 @@ cd src-tauri && cargo fmt --check && cargo clippy --all-targets -- -D warnings &
 ```
 
 Conventions and design records live in [`spec/README.md`](spec/README.md)
-(Japanese). Rules for AI coding agents are in [`AGENTS.md`](AGENTS.md);
-[`CLAUDE.md`](CLAUDE.md) just imports it.
+(Japanese). Rules for AI coding agents are in [`CLAUDE.md`](CLAUDE.md).

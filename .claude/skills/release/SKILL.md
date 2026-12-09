@@ -9,7 +9,7 @@ description: >-
   "リリースして", "v0.2.0 を出して", "新しいバージョンを出したい", "cut a
   release", "bump the version and release" — even if they only mention
   bumping the version or tagging, when the intent is producing a release.
-  Not for ordinary commits (commit per the AGENTS.md Commits format), fixing
+  Not for ordinary commits (commit per the CLAUDE.md Commits format), fixing
   CI, or editing the release workflow itself.
 ---
 
@@ -70,7 +70,7 @@ Stop and report if anything fails — do not commit or tag on a red gate.
 
 ### 4. Commit, push, wait for CI
 
-- Commit per the AGENTS.md commit format, e.g. summary `Bump version to X.Y.Z`
+- Commit per the CLAUDE.md commit format, e.g. summary `Bump version to X.Y.Z`
   (no Why line needed; no bullets — it is one change).
 - Push to `main`, then wait for the CI workflow on that commit:
   `gh run watch <run-id> --exit-status` (find the id with
