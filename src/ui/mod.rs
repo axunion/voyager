@@ -1,4 +1,4 @@
-use std::path::Path;
+use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, Sender, channel};
 
 use eframe::egui;
@@ -7,17 +7,18 @@ use crate::core::fs::{Entry, list_roots, read_directory};
 
 const ROW_HEIGHT: f32 = 28.0;
 
-type LoadResult = (u64, String, Result<Vec<Entry>, String>);
+type LoadResult = (u64, PathBuf, Result<Vec<Entry>, String>);
 
 pub struct App {
-    path: String,
+    path: PathBuf,
     path_input: String,
     filter: String,
     entries: Vec<Entry>,
+    /// Indices into `entries` that match `filter`, rebuilt only when either changes.
+    visible: Vec<usize>,
     roots: Vec<Entry>,
     error: Option<String>,
     dropped: Vec<String>,
-    frames: u64,
     /// Set when a new directory is shown, so its list starts at the top.
     scroll_to_top: bool,
     /// Only the newest load may commit; older results are dropped on arrival.
@@ -35,38 +36,38 @@ impl App {
         let (roots_tx, roots_rx) = channel();
         let roots_ctx = ctx.clone();
         std::thread::spawn(move || {
-            if roots_tx.send(list_roots().unwrap_or_default()).is_ok() {
+            if roots_tx.send(list_roots()).is_ok() {
                 roots_ctx.request_repaint();
             }
         });
         let mut app = Self {
-            path: String::new(),
+            path: PathBuf::new(),
             path_input: String::new(),
             filter: String::new(),
             entries: Vec::new(),
+            visible: Vec::new(),
             roots: Vec::new(),
             error: None,
             dropped: Vec::new(),
-            frames: 0,
             scroll_to_top: false,
             load_seq: 0,
             load_tx,
             load_rx,
             roots_rx,
         };
-        app.navigate(ctx, home_dir());
+        app.navigate(ctx, std::env::home_dir().unwrap_or_else(|| "/".into()));
         app
     }
 
     /// Reads `path` off the UI thread; the list and path change only when the
     /// read succeeds, so a failed navigation leaves the user where they were.
-    fn navigate(&mut self, ctx: &egui::Context, path: String) {
+    fn navigate(&mut self, ctx: &egui::Context, path: PathBuf) {
         self.load_seq += 1;
         let seq = self.load_seq;
         let tx = self.load_tx.clone();
         let ctx = ctx.clone();
         std::thread::spawn(move || {
-            let result = read_directory(path.clone(), true);
+            let result = read_directory(&path, true);
             if tx.send((seq, path, result)).is_ok() {
                 ctx.request_repaint();
             }
@@ -84,9 +85,10 @@ impl App {
             match result {
                 Ok(entries) => {
                     self.entries = entries;
-                    self.path_input.clone_from(&path);
+                    self.path_input = path.to_string_lossy().into_owned();
                     self.path = path;
                     self.filter.clear();
+                    self.refilter();
                     self.scroll_to_top = true;
                     self.error = None;
                 }
@@ -94,14 +96,21 @@ impl App {
             }
         }
     }
+
+    fn refilter(&mut self) {
+        let needle = self.filter.to_lowercase();
+        self.visible = (0..self.entries.len())
+            .filter(|&i| self.entries[i].name.to_lowercase().contains(&needle))
+            .collect();
+    }
 }
 
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
-        self.frames += 1;
         self.receive_loads();
         let ctx = ui.ctx().clone();
-        let mut target: Option<String> = None;
+        let mut target: Option<PathBuf> = None;
+        let mut filter_changed = false;
 
         let dropped: Vec<String> = ui.input(|i| {
             i.raw
@@ -117,33 +126,39 @@ impl eframe::App for App {
         egui::Panel::top("toolbar").show(ui, |ui| {
             ui.horizontal(|ui| {
                 if ui.button("⬆").clicked()
-                    && let Some(parent) = Path::new(&self.path).parent()
+                    && let Some(parent) = self.path.parent()
                 {
-                    target = Some(parent.to_string_lossy().into_owned());
+                    target = Some(parent.to_path_buf());
                 }
                 let path_edit = ui.add(
                     egui::TextEdit::singleline(&mut self.path_input)
                         .desired_width(ui.available_width() - 220.0),
                 );
                 if path_edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
-                    target = Some(self.path_input.clone());
+                    target = Some(PathBuf::from(&self.path_input));
                 }
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.filter)
-                        .hint_text("Filter")
-                        .desired_width(f32::INFINITY),
-                );
+                filter_changed = ui
+                    .add(
+                        egui::TextEdit::singleline(&mut self.filter)
+                            .hint_text("Filter")
+                            .desired_width(f32::INFINITY),
+                    )
+                    .changed();
             });
             if let Some(error) = &self.error {
                 ui.colored_label(ui.visuals().error_fg_color, error);
             }
         });
 
+        if filter_changed {
+            self.refilter();
+        }
+
         egui::Panel::bottom("status").show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.label(format!("{} items", self.entries.len()));
                 ui.separator();
-                ui.label(format!("frames: {}", self.frames));
+                ui.label(format!("frames: {}", ui.ctx().cumulative_frame_nr()));
                 if !self.dropped.is_empty() {
                     ui.separator();
                     ui.label(format!("dropped: {}", self.dropped.join(", ")));
@@ -161,18 +176,13 @@ impl eframe::App for App {
 
         let scroll_to_top = std::mem::take(&mut self.scroll_to_top);
         egui::CentralPanel::default().show(ui, |ui| {
-            let needle = self.filter.to_lowercase();
-            let visible: Vec<&Entry> = self
-                .entries
-                .iter()
-                .filter(|e| e.name.to_lowercase().contains(&needle))
-                .collect();
             let mut scroll_area = egui::ScrollArea::vertical().auto_shrink(false);
             if scroll_to_top {
                 scroll_area = scroll_area.vertical_scroll_offset(0.0);
             }
-            scroll_area.show_rows(ui, ROW_HEIGHT, visible.len(), |ui, rows| {
-                for entry in &visible[rows] {
+            scroll_area.show_rows(ui, ROW_HEIGHT, self.visible.len(), |ui, rows| {
+                for &index in &self.visible[rows] {
+                    let entry = &self.entries[index];
                     let icon = match (entry.is_dir, entry.is_symlink) {
                         (_, true) => "🔗",
                         (true, false) => "📁",
@@ -200,10 +210,4 @@ impl eframe::App for App {
             self.navigate(&ctx, path);
         }
     }
-}
-
-fn home_dir() -> String {
-    std::env::var("USERPROFILE")
-        .or_else(|_| std::env::var("HOME"))
-        .unwrap_or_else(|_| "/".into())
 }

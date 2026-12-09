@@ -1,21 +1,20 @@
-// The Windows root listing needs no `Path`; only the Unix ones and tests do.
-#[cfg(any(test, not(target_os = "windows")))]
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone)]
 pub struct Entry {
     pub name: String,
-    pub path: String,
+    pub path: PathBuf,
     pub is_dir: bool,
     pub is_symlink: bool,
     pub size: Option<u64>,
-    // Shown once the date formatter is ported from the old frontend.
+    // Shown once the date column exists.
     #[cfg_attr(not(test), expect(dead_code))]
     pub mtime: Option<i64>,
 }
 
-pub fn read_directory(path: String, include_hidden: bool) -> Result<Vec<Entry>, String> {
-    let dir = std::fs::read_dir(&path).map_err(|e| format!("Cannot read \"{path}\": {e}"))?;
+pub fn read_directory(path: &Path, include_hidden: bool) -> Result<Vec<Entry>, String> {
+    let dir =
+        std::fs::read_dir(path).map_err(|e| format!("Cannot read \"{}\": {e}", path.display()))?;
     let mut entries: Vec<Entry> = dir
         .filter_map(|res| res.ok())
         .filter_map(|de| entry_from_dir_entry(de, include_hidden))
@@ -28,8 +27,8 @@ pub fn read_directory(path: String, include_hidden: bool) -> Result<Vec<Entry>, 
 /// `include_hidden` is false.
 fn entry_from_dir_entry(de: std::fs::DirEntry, include_hidden: bool) -> Option<Entry> {
     let name = de.file_name().to_string_lossy().into_owned();
-    // Hidden by cross-platform dotfile convention; Windows attribute-hidden
-    // files are intentionally not handled (no OS-specific code).
+    // Hidden by dotfile convention; Windows attribute-hidden files are
+    // intentionally not handled.
     if !include_hidden && name.starts_with('.') {
         return None;
     }
@@ -63,7 +62,7 @@ fn entry_from_dir_entry(de: std::fs::DirEntry, include_hidden: bool) -> Option<E
     Some(Entry {
         is_dir,
         is_symlink,
-        path: p.to_string_lossy().into_owned(),
+        path: p,
         name,
         size,
         mtime,
@@ -72,7 +71,7 @@ fn entry_from_dir_entry(de: std::fs::DirEntry, include_hidden: bool) -> Option<E
 
 /// Builds a root `Entry` for the sidebar drive list: always a directory,
 /// size/mtime intentionally absent.
-fn root_entry(name: String, path: String) -> Entry {
+fn root_entry(name: String, path: PathBuf) -> Entry {
     Entry {
         name,
         path,
@@ -83,35 +82,29 @@ fn root_entry(name: String, path: String) -> Entry {
     }
 }
 
-/// Lists filesystem roots (drives/volumes) for the sidebar tree.
-/// Never errs today; the Result stays per the command conventions.
-pub fn list_roots() -> Result<Vec<Entry>, String> {
-    Ok(platform_roots())
-}
-
 /// Present drive letters, probed via metadata: absent letters fail fast and
 /// empty removable slots report NOT_READY, so both are skipped.
 #[cfg(target_os = "windows")]
-fn platform_roots() -> Vec<Entry> {
+pub fn list_roots() -> Vec<Entry> {
     ('A'..='Z')
         .filter_map(|letter| {
             let path = format!("{letter}:\\");
             std::fs::metadata(&path)
                 .is_ok()
-                .then(|| root_entry(path.clone(), path))
+                .then(|| root_entry(path.clone(), path.into()))
         })
         .collect()
 }
 
 #[cfg(target_os = "macos")]
-fn platform_roots() -> Vec<Entry> {
+pub fn list_roots() -> Vec<Entry> {
     let mut roots = vec![root_entry("/".into(), "/".into())];
     roots.extend(volume_roots_from_dir(Path::new("/Volumes")));
     roots
 }
 
 #[cfg(target_os = "linux")]
-fn platform_roots() -> Vec<Entry> {
+pub fn list_roots() -> Vec<Entry> {
     let mut roots = vec![root_entry("/".into(), "/".into())];
     let content = std::fs::read_to_string("/proc/mounts").unwrap_or_default();
     roots.extend(removable_mounts_from_proc(&content).into_iter().map(|mp| {
@@ -119,7 +112,7 @@ fn platform_roots() -> Vec<Entry> {
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_else(|| mp.clone());
-        root_entry(name, mp)
+        root_entry(name, mp.into())
     }));
     roots
 }
@@ -143,7 +136,7 @@ fn volume_roots_from_dir(base: &Path) -> Vec<Entry> {
             if file_type.is_symlink() || !file_type.is_dir() {
                 return None;
             }
-            Some(root_entry(name, de.path().to_string_lossy().into_owned()))
+            Some(root_entry(name, de.path()))
         })
         .collect();
     roots.sort_by_cached_key(|e| e.name.to_lowercase());
@@ -206,7 +199,7 @@ mod tests {
         touch(&tmp.path().join("beta.txt"));
         touch(&tmp.path().join("Apple.txt"));
 
-        let entries = read_directory(tmp.path().to_string_lossy().into_owned(), false).unwrap();
+        let entries = read_directory(tmp.path(), false).unwrap();
         let names: Vec<&str> = entries.iter().map(|e| e.name.as_str()).collect();
         assert_eq!(names, ["Alpha", "zeta", "Apple.txt", "beta.txt"]);
     }
@@ -217,7 +210,7 @@ mod tests {
         touch(&tmp.path().join(".hidden"));
         touch(&tmp.path().join("visible.txt"));
 
-        let entries = read_directory(tmp.path().to_string_lossy().into_owned(), false).unwrap();
+        let entries = read_directory(tmp.path(), false).unwrap();
         let names: Vec<&str> = entries.iter().map(|e| e.name.as_str()).collect();
         assert_eq!(names, ["visible.txt"]);
     }
@@ -228,14 +221,14 @@ mod tests {
         touch(&tmp.path().join(".hidden"));
         touch(&tmp.path().join("visible.txt"));
 
-        let entries = read_directory(tmp.path().to_string_lossy().into_owned(), true).unwrap();
+        let entries = read_directory(tmp.path(), true).unwrap();
         let names: Vec<&str> = entries.iter().map(|e| e.name.as_str()).collect();
         assert_eq!(names, [".hidden", "visible.txt"]);
     }
 
     #[test]
     fn read_directory_nonexistent_path_errors_with_path() {
-        let err = read_directory("/nonexistent-voyager-test".into(), false).unwrap_err();
+        let err = read_directory(Path::new("/nonexistent-voyager-test"), false).unwrap_err();
         assert!(err.contains("/nonexistent-voyager-test"));
     }
 
@@ -244,7 +237,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         fs::write(tmp.path().join("data.txt"), b"hello world").unwrap();
 
-        let entries = read_directory(tmp.path().to_string_lossy().into_owned(), false).unwrap();
+        let entries = read_directory(tmp.path(), false).unwrap();
         let entry = entries.iter().find(|e| e.name == "data.txt").unwrap();
         assert_eq!(entry.size, Some(11));
         assert!(entry.mtime.is_some());
@@ -255,7 +248,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         fs::create_dir(tmp.path().join("sub")).unwrap();
 
-        let entries = read_directory(tmp.path().to_string_lossy().into_owned(), false).unwrap();
+        let entries = read_directory(tmp.path(), false).unwrap();
         let entry = entries.iter().find(|e| e.name == "sub").unwrap();
         assert_eq!(entry.size, None);
         assert!(entry.mtime.is_some());
@@ -269,7 +262,7 @@ mod tests {
         std::os::unix::fs::symlink(tmp.path().join("real.txt"), tmp.path().join("link.txt"))
             .unwrap();
 
-        let entries = read_directory(tmp.path().to_string_lossy().into_owned(), false).unwrap();
+        let entries = read_directory(tmp.path(), false).unwrap();
         let real = entries.iter().find(|e| e.name == "real.txt").unwrap();
         let link = entries.iter().find(|e| e.name == "link.txt").unwrap();
         assert!(!real.is_symlink);
@@ -292,10 +285,7 @@ mod tests {
                 .iter()
                 .all(|e| e.is_dir && !e.is_symlink && e.size.is_none() && e.mtime.is_none())
         );
-        assert_eq!(
-            roots[0].path,
-            tmp.path().join("Alpha").to_string_lossy().into_owned()
-        );
+        assert_eq!(roots[0].path, tmp.path().join("Alpha"));
     }
 
     #[cfg(unix)]
@@ -343,8 +333,8 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn list_roots_first_entry_is_the_filesystem_root() {
-        let roots = list_roots().unwrap();
-        assert_eq!(roots[0].path, "/");
+        let roots = list_roots();
+        assert_eq!(roots[0].path, Path::new("/"));
         assert!(roots[0].is_dir);
         assert!(roots[0].size.is_none() && roots[0].mtime.is_none());
     }
