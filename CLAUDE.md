@@ -1,18 +1,16 @@
 # Voyager — Agent Rules
 
-Tauri v2 + SolidJS + Rust desktop file explorer. Project rules first, general
-behavioral defaults below. Bias toward caution over speed; on trivial tasks,
-use judgment.
+Portable, zero-footprint desktop file manager: a single Rust binary built on egui
+(eframe), with no webview. Project rules first, general behavioral defaults below. Bias
+toward caution over speed; on trivial tasks, use judgment.
 
 ## Product character
 
-Voyager is a lightweight desktop file explorer for people who want a modern filer
-(tabs, keyboard shortcuts, drag & drop) that leaves no traces on the machine.
-The UI is dense and neutral: 14px system font, light and dark themes following the OS,
-thin borders, a single blue accent for selection and drop targets, fixed 28px rows, and
-lucide icons.
-It deliberately avoids previews, thumbnails, or any display of file contents, and
-decorative styling or colors outside the `:root` palette in `src/App.css`.
+A file manager run from wherever its binary sits, for people who want a modern filer
+without traces on the machine. It is currently an egui proof of concept: a toolbar (up
+button, path field, filter), a side panel of filesystem roots, a virtualized list with
+fixed 28px rows, and a status bar, all in egui's default visuals with emoji file-type
+icons.
 
 ## Product invariants
 
@@ -23,91 +21,71 @@ are permanent constraints, not current limitations:
   three things: (1) it never alters OS state — no registry, OS settings,
   default-app, or file-association changes; (2) it never reads file contents,
   so it neither creates nor triggers content caches (once a file is handed to
-  the OS default app via the opener, external caching is out of scope); (3) it
-  never writes caches, history, or settings into OS locations (`~/Library`,
-  AppData, XDG) — no localStorage/sessionStorage, no store plugins, and the
-  webview runs with `incognito: true` so it leaves no WebKit/WebView2 data
-  directories. App state is session-only by default and dies with the process;
-  deliberate defaults (e.g. window size) replace remembered state. The only
-  sanctioned persistence is an opt-in sidecar settings file next to the
-  executable (next to the `.app` on macOS, never inside it), silently falling
-  back to session mode when that location is unwritable — see the portability
-  section of `spec/README.md`.
-- **No OS clipboard.** File copy/cut/paste uses the in-app clipboard only.
+  the OS default app, external caching is out of scope); (3) it never writes
+  caches, history, or settings into OS locations (`~/Library`, AppData, XDG).
+  App state is session-only by default and dies with the process; deliberate
+  defaults (e.g. window size) replace remembered state. The only sanctioned
+  persistence is an opt-in sidecar settings file next to the executable,
+  silently falling back to session mode when that location is unwritable — see
+  the settings policy in `spec/README.md`.
+- **No OS clipboard.** File copy/cut/paste uses an in-app clipboard only.
 - **No content display.** No previews or thumbnails; file-type icons only.
-- **Lightweight.** No new runtime dependencies unless explicitly agreed
-  for a feature.
-
-Modern-filer UX (tabs, keyboard shortcuts, mouse, DnD) is in scope; the
-feature roadmap was completed in 2026-07.
+- **Lightweight.** No new dependencies unless explicitly agreed for a feature.
 
 ## Architecture
 
-- Rust commands live in `src-tauri/src/commands.rs` and are registered in
-  `generate_handler!` in `src-tauri/src/lib.rs`. Every command gets a typed
-  wrapper in `src/lib/ipc.ts`.
-- State lives in singleton stores in `src/store/` — `explorer.ts` is the main
-  facade, with small satellites (`clipboard.ts`, `settings.ts`, `tree.ts`).
-  Pure logic is extracted into separate tested modules (`src/lib/*`,
-  `src/store/history.ts`, `src/store/tabs.ts`); reactive stores are not tested.
-- Components are dumb (props only). Only `src/App.tsx` touches the stores.
+- One binary crate. `src/main.rs` opens the eframe window; `src/core/` holds UI-free
+  filesystem logic (`fs.rs`: `Entry`, `read_directory`, `list_roots`); `src/ui/mod.rs`
+  holds the egui `App`.
+- Blocking filesystem work runs on a spawned thread that sends its result over an mpsc
+  channel and calls `request_repaint`; the UI never blocks a frame on the filesystem.
+  Only the newest directory load commits (`load_seq`), and a failed load leaves the
+  current directory in place.
 
 ## Repo invariants
 
-- No new UI libraries (`@kobalte/core` only) and no new test frameworks.
-- No DOM or E2E tests — Vitest covers pure logic modules only.
-- `src-tauri/capabilities/` and `src-tauri/tauri.conf.json` define the app's
-  permission surface — treat them as out of scope unless the agreed feature
-  scope names them.
-- Colors come only from `:root` custom properties in `src/App.css`; row height
-  is fixed at 28px.
+- eframe is built with `default-features = false`; never enable `persistence` (writes
+  app state to AppData), `links` (opens URLs through the OS shell), or `clipboard`
+  (OS clipboard).
+- No new test frameworks. Unit tests cover UI-free logic; UI behavior is checked by
+  hand.
+- List rows are fixed at 28px (`ROW_HEIGHT`), which the virtualized list relies on.
 
 ## Feature workflow
 
-- `spec/README.md` is the only spec document: conventions, implementation
-  history, and investigation notes for on-hold work (OS drop-in, drag-out).
-- For a new feature, write Goal / Non-goals / file changes / acceptance
-  criteria up front and get agreement before implementing. Non-goals are
-  prohibitions; changes stay within the listed files.
-- Exception to the Language rule below: `spec/README.md` prose is written in
-  Japanese (code identifiers, types, and error messages stay English).
+For a new feature, write Goal / Non-goals / file changes / acceptance criteria up front
+and get agreement before implementing. Non-goals are prohibitions; changes stay within
+the listed files.
 
 ## Project facts
 
-- Test: `pnpm test` (Vitest) and `cd src-tauri && cargo test`
-- Typecheck: `pnpm exec tsc --noEmit` (Rust is type-checked by the clippy run below)
-- Lint: `pnpm exec biome check .` and
-  `cd src-tauri && cargo fmt --check && cargo clippy --all-targets -- -D warnings`
-  (`pnpm check` runs biome and tsc together)
-- Enforced by: lefthook pre-commit (biome with `--write`, rustfmt, and tsc on staged
-  files); the CI workflow `.github/workflows/ci.yml` runs every check above on pushes to
-  `main` and on PRs.
-- Tests live in `src/lib/*.test.ts` and `src/store/*.test.ts` next to the module they
-  test, and in the `#[cfg(test)]` module of `src-tauri/src/commands.rs` (using
-  `tempfile`); new tests follow the neighbouring files.
-- Risk areas: `src-tauri/src/commands.rs` — move/copy/rename/create/trash act on the
-  user's real files, so a wrong containment check or overwrite means data loss;
-  `src/lib/settingsFile.ts`, `src/store/settings.ts`, and the settings commands — the
-  only sanctioned persistence, where a slip breaks the no-traces invariant;
-  `src-tauri/tauri.conf.json` and `src-tauri/capabilities/` — the app's permission
-  surface and the `incognito` webview.
-- Conventions: this file's sections, the 実装規約 section of `spec/README.md` (the
-  single source for error format, IPC, store, component, CSS, and test conventions;
-  read it before modifying `src/` or `src-tauri/`, and don't restate it), `biome.json`,
-  and rustfmt/clippy defaults.
-- External APIs to look up rather than recall: Tauri v2 (`@tauri-apps/api`,
-  `@tauri-apps/plugin-opener`, the `tauri` crate), SolidJS, `@kobalte/core`, the `trash`
-  crate (versions pinned in `package.json` and `src-tauri/Cargo.toml`).
-- Running the app: `pnpm tauri dev` opens the native window (Vite serves
-  http://localhost:1420, but the page fails in a plain browser because it needs Tauri
-  IPC); no seed data or login.
+- Test: `cargo test`
+- Lint: `cargo fmt --check && cargo clippy --all-targets -- -D warnings`
+- Enforced by: the CI workflow `.github/workflows/ci.yml` on `windows-latest` runs fmt,
+  clippy, test, and a release build on pushes to `main` and on PRs, and uploads
+  `voyager.exe` as an artifact. No git hook runs the checks.
+- Releases: none for the egui version yet. `.github/workflows/release.yml` still builds
+  the removed Tauri app, so don't push `v*` tags.
+- Tests live in a `#[cfg(test)] mod tests` at the bottom of the module they test
+  (currently `src/core/fs.rs`), using `tempfile` for a real filesystem; new tests follow
+  the neighbouring ones.
+- Risk areas: `src/core/fs.rs` — it touches the user's real filesystem and has
+  per-OS root listing, so a subtle bug hides on the platforms not at hand;
+  `Cargo.toml` and `src/main.rs` — eframe features and window options decide whether
+  the app writes to OS locations or touches the OS clipboard.
+- Conventions: this file's sections, `spec/README.md` (conventions and design records;
+  read it before modifying `src/`, and don't restate it), and rustfmt/clippy defaults.
+- External APIs to look up rather than recall: eframe/egui, whose API changes between
+  minor versions (version pinned in `Cargo.toml`).
+- Running the app: `cargo run` opens the native window at the home directory; no seed
+  data or login.
 
 ## Workflow
 
 - Every behavior change starts with a test that fails without it; then implement until
-  it passes. Before each commit, run the test, typecheck, and lint commands above in
-  full, not just the tests near the change, and commit only when all pass. Fix the cause; never weaken a check or a test's
-  intent.
+  it passes. Before each commit, run the test and lint commands above in full, not just
+  the tests near the change, and commit only when all pass. Fix the cause; never weaken
+  a check or a test's intent.
 - Before committing anything beyond a trivial change, run the `reviewer` agent without
   asking, telling it the task and, when `/brief` set them, the current milestone's
   done-conditions. Trivial means a typo, a config tweak, or a few lines outside the risk
@@ -136,15 +114,13 @@ feature roadmap was completed in 2026-07.
   reformat, or "improve" adjacent code that isn't broken; match the surrounding style.
   Remove only the imports and symbols your change orphaned; leave unrelated dead code alone
   and mention it.
-- **Goal-driven.** Turn each task into a verifiable outcome ("fix the bug" → "write a
-  failing test that reproduces it, then make it pass"). For multi-step work, state a brief
-  plan before starting.
 
 ## Language
 
 Write all durable artifacts in **English** — in-code comments, console output, error and
 log messages, AI-readable instruction files, and docs meant for readers (README and the
-like). The one exception is `spec/` prose (see Feature workflow).
+like). The one exception is `spec/README.md`, whose prose is Japanese (code
+identifiers, types, and error messages stay English).
 
 Everything else follows the user's language: chat replies, and any document that only
 exists during development (scratch notes, planning notes, temporary docs not meant to
